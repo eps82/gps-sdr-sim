@@ -1345,6 +1345,11 @@ void computeCodePhase(channel_t *chan, range_t rho1, double dt)
 	chan->iword = ims/600; // 1 word = 30 bits = 600 ms
 	ims -= chan->iword*600;
 
+	if (chan->iword<0)
+		chan->iword = 0;
+	else if (chan->iword>=N_DWRD)
+		chan->iword = N_DWRD - 1;
+
 	chan->ibit = ims/20; // 1 bit = 20 code = 20 ms
 	ims -= chan->ibit*20;
 
@@ -1641,13 +1646,11 @@ int allocateChannel(channel_t *chan, ephem_t *eph, ionoutc_t ionoutc, gpstime_t 
 	double azel[2];
 
 	range_t rho;
-	double ref[3]={0.0};
-	double r_ref,r_xyz;
 	double phase_ini;
 
 	for (sv=0; sv<MAX_SAT; sv++)
 	{
-		if(checkSatVisibility(eph[sv], grx, xyz, 0.0, azel)==1)
+		if(checkSatVisibility(eph[sv], grx, xyz, elvMask, azel)==1)
 		{
 			nsat++; // Number of visible satellites
 
@@ -1659,6 +1662,7 @@ int allocateChannel(channel_t *chan, ephem_t *eph, ionoutc_t ionoutc, gpstime_t 
 					if (chan[i].prn==0)
 					{
 						// Initialize channel
+						memset(&chan[i], 0, sizeof(channel_t));
 						chan[i].prn = sv+1;
 						chan[i].azel[0] = azel[0];
 						chan[i].azel[1] = azel[1];
@@ -1677,18 +1681,12 @@ int allocateChannel(channel_t *chan, ephem_t *eph, ionoutc_t ionoutc, gpstime_t 
 						chan[i].rho0 = rho;
 
 						// Initialize carrier phase
-						r_xyz = rho.range;
-
-						computeRange(&rho, eph[sv], &ionoutc, grx, ref);
-						r_ref = rho.range;
-
-						phase_ini = 0.0; // TODO: Must initialize properly
-						//phase_ini = (2.0*r_ref - r_xyz)/LAMBDA_L1;
+						phase_ini = -rho.range/LAMBDA_L1;
 #ifdef FLOAT_CARR_PHASE
 						chan[i].carr_phase = phase_ini - floor(phase_ini);
 #else
 						phase_ini -= floor(phase_ini);
-						chan[i].carr_phase = (unsigned int)(512.0 * 65536.0 * phase_ini);
+						chan[i].carr_phase = (unsigned int)(4294967296.0 * phase_ini);
 #endif
 						// Done.
 						break;
@@ -1703,7 +1701,7 @@ int allocateChannel(channel_t *chan, ephem_t *eph, ionoutc_t ionoutc, gpstime_t 
 		else if (allocatedSat[sv]>=0) // Not visible but allocated
 		{
 			// Clear channel
-			chan[allocatedSat[sv]].prn = 0;
+			memset(&chan[allocatedSat[sv]], 0, sizeof(channel_t));
 
 			// Clear satellite allocation flag
 			allocatedSat[sv] = -1;
@@ -2153,6 +2151,8 @@ int main(int argc, char *argv[])
 				{
 					if (eph[i][sv].vflg == 1)
 					{
+						double old_toe_sec = eph[i][sv].toe.sec;
+
 						gtmp = incGpsTime(eph[i][sv].toc, dsec);
 						gps2date(&gtmp,&ttmp);
 						eph[i][sv].toc = gtmp;
@@ -2160,6 +2160,7 @@ int main(int argc, char *argv[])
 
 						gtmp = incGpsTime(eph[i][sv].toe, dsec);
 						eph[i][sv].toe = gtmp;
+						eph[i][sv].omg0 += OMEGA_EARTH * (gtmp.sec - old_toe_sec);
 					}
 				}
 			}
@@ -2266,8 +2267,7 @@ int main(int argc, char *argv[])
 	////////////////////////////////////////////////////////////
 
 	// Clear all channels
-	for (i=0; i<MAX_CHAN; i++)
-		chan[i].prn = 0;
+	memset(chan, 0, sizeof(chan));
 
 	// Clear satellite allocation flag
 	for (sv=0; sv<MAX_SAT; sv++)
@@ -2326,7 +2326,7 @@ int main(int argc, char *argv[])
 				// Update code phase and data bit counters
 				computeCodePhase(&chan[i], rho, 0.1);
 #ifndef FLOAT_CARR_PHASE
-				chan[i].carr_phasestep = (int)round(512.0 * 65536.0 * chan[i].f_carr * delt);
+				chan[i].carr_phasestep = (int)llround(4294967296.0 * chan[i].f_carr * delt);
 #endif
 				// Path loss
 				path_loss = 20200000.0/rho.d;
@@ -2355,7 +2355,7 @@ int main(int argc, char *argv[])
 #ifdef FLOAT_CARR_PHASE
 					iTable = (int)floor(chan[i].carr_phase*512.0);
 #else
-					iTable = (chan[i].carr_phase >> 16) & 0x1ff; // 9-bit index
+					iTable = (chan[i].carr_phase >> 23) & 0x1ff; // 9-bit index
 #endif
 					ip = chan[i].dataBit * chan[i].codeCA * cosTable512[iTable] * gain[i];
 					qp = chan[i].dataBit * chan[i].codeCA * sinTable512[iTable] * gain[i];
@@ -2382,10 +2382,11 @@ int main(int argc, char *argv[])
 							{
 								chan[i].ibit = 0;
 								chan[i].iword++;
-								/*
 								if (chan[i].iword>=N_DWRD)
-									fprintf(stderr, "\nWARNING: Subframe word buffer overflow.\n");
-								*/
+								{
+									generateNavMsg(grx, &chan[i], 0);
+									chan[i].iword = N_DWRD_SBF;
+								}
 							}
 
 							// Set new navigation data bit
@@ -2435,8 +2436,13 @@ int main(int argc, char *argv[])
 		{
 			for (isamp=0; isamp<2*iq_buff_size; isamp++)
 			{
-				iq8_buff[isamp] = iq_buff[isamp]>>4; // 12-bit bladeRF -> 8-bit HackRF
-				//iq8_buff[isamp] = iq_buff[isamp] >> 8; // for PocketSDR
+				int val = iq_buff[isamp]>>4; // 12-bit bladeRF -> 8-bit HackRF
+				//int val = iq_buff[isamp] >> 8; // for PocketSDR
+				if (val>127)
+					val = 127;
+				else if (val<-128)
+					val = -128;
+				iq8_buff[isamp] = (signed char)val;
 			}
 
 			fwrite(iq8_buff, 1, 2*iq_buff_size, fp);
@@ -2508,7 +2514,7 @@ int main(int argc, char *argv[])
 
 		// Update time counter
 		fprintf(stderr, "\rTime into run = %4.1f", subGpsTime(grx, g0));
-		fflush(stdout);
+		fflush(stderr);
 
 		// Update receiver time
 		grx = incGpsTime(grx, 0.1);
@@ -2518,8 +2524,9 @@ int main(int argc, char *argv[])
 
 	fprintf(stderr, "\nDone!\n");
 
-	// Free I/Q buffer
+	// Free I/Q buffers
 	free(iq_buff);
+	free(iq8_buff);
 
 	// Close file
 	fclose(fp);
