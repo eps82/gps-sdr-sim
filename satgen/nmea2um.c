@@ -47,13 +47,68 @@ void llh2xyz(double *llh, double *xyz)
 	return;
 }
 
+static int parseNmeaGgaLine(char *line, double *llh)
+{
+	char *fields[15];
+	char *p = line;
+	int nfields = 0;
+	char tmp[8];
+
+	fields[nfields++] = p;
+	while (*p != '\0' && nfields < 15)
+	{
+		if (*p == ',')
+		{
+			*p = '\0';
+			fields[nfields++] = p + 1;
+		}
+		else if (*p == '*' || *p == '\r' || *p == '\n')
+		{
+			*p = '\0';
+			break;
+		}
+		p++;
+	}
+
+	if (nfields < 12)
+		return 0;
+
+	if (strlen(fields[0]) < 6 || strncmp(fields[0] + 3, "GGA", 3) != 0)
+		return 0;
+
+	if (strlen(fields[2]) < 4 || (fields[3][0] != 'N' && fields[3][0] != 'S'))
+		return 0;
+	if (strlen(fields[4]) < 5 || (fields[5][0] != 'E' && fields[5][0] != 'W'))
+		return 0;
+	if (fields[9][0] == '\0')
+		return 0;
+
+	memcpy(tmp, fields[2], 2);
+	tmp[2] = '\0';
+	llh[0] = atof(tmp) + atof(fields[2] + 2) / 60.0;
+	if (fields[3][0] == 'S')
+		llh[0] *= -1.0;
+	llh[0] /= R2D;
+
+	memcpy(tmp, fields[4], 3);
+	tmp[3] = '\0';
+	llh[1] = atof(tmp) + atof(fields[4] + 3) / 60.0;
+	if (fields[5][0] == 'W')
+		llh[1] *= -1.0;
+	llh[1] /= R2D;
+
+	llh[2] = atof(fields[9]);
+	if (fields[11][0] != '\0')
+		llh[2] += atof(fields[11]);
+
+	return 1;
+}
+
 int main(int argc, char *argv[])
 {
 	FILE *inp,*outp;
 	char str[MAX_CHAR];
-	char *token;
 	double llh[3],xyz[3],t=0.0;
-	char tmp[8];
 
 	if (argc!=3)
 	{
@@ -78,50 +133,8 @@ int main(int argc, char *argv[])
 		if (fgets(str, MAX_CHAR, inp)==NULL)
 			break;
 
-		token = strtok(str, ",");
-
-		if (strncmp(token+3, "GGA", 3)==0)
+		if (parseNmeaGgaLine(str, llh))
 		{
-			token = strtok(NULL, ","); // Date and time
-			
-			token = strtok(NULL, ","); // Latitude
-			strncpy(tmp, token, 2);
-			tmp[2] = 0;
-			
-			llh[0] = atof(tmp) + atof(token+2)/60.0;
-
-			token = strtok(NULL, ","); // North or south
-			if (token[0]=='S')
-				llh[0] *= -1.0;
-
-			llh[0] /= R2D; // in radian
-			
-			token = strtok(NULL, ","); // Longitude
-			strncpy(tmp, token, 3);
-			tmp[3] = 0;
-			
-			llh[1] = atof(tmp) + atof(token+3)/60.0;
-
-			token = strtok(NULL, ","); // East or west
-			if (token[0]=='W')
-				llh[1] *= -1.0;
-
-			llh[1] /= R2D; // in radian
-
-			token = strtok(NULL, ","); // GPS fix
-			token = strtok(NULL, ","); // Number of satellites
-			token = strtok(NULL, ","); // HDOP
-
-			token = strtok(NULL, ","); // Altitude above meas sea level
-			
-			llh[2] = atof(token);
-
-			token = strtok(NULL, ","); // in meter
-
-			token = strtok(NULL, ","); // Geoid height above WGS84 ellipsoid
-			
-			llh[2] += atof(token);
-
 			// Convert geodetic position into ECEF coordinates
 			llh2xyz(llh, xyz);
 
