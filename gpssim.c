@@ -1778,6 +1778,7 @@ int main(int argc, char *argv[])
 
 	int iumd;
 	int numd;
+	int numd_file = 0;
 	char umfile[4096];
 
 
@@ -2046,6 +2047,7 @@ int main(int argc, char *argv[])
 		}
 
 		// Set simulation duration
+		numd_file = numd;
 		if (numd>iduration)
 			numd = iduration;
 
@@ -2300,8 +2302,10 @@ int main(int argc, char *argv[])
 	// Update receiver time
 	grx = incGpsTime(grx, 0.1);
 
-	for (iumd=1; iumd<numd; iumd++)
+	for (iumd=1; iumd<=numd; iumd++)
 	{
+		int ium = (!staticLocationMode && iumd<numd_file) ? iumd : (numd_file - 1);
+
 		for (i=0; i<MAX_CHAN; i++)
 		{
 			if (chan[i].prn>0)
@@ -2312,7 +2316,7 @@ int main(int argc, char *argv[])
 
 				// Current pseudorange
 				if (!staticLocationMode)
-					computeRange(&rho, eph[ieph][sv], &ionoutc, grx, xyz[iumd]);
+					computeRange(&rho, eph[ieph][sv], &ionoutc, grx, xyz[ium]);
 				else
 					computeRange(&rho, eph[ieph][sv], &ionoutc, grx, xyz[0]);
 
@@ -2485,7 +2489,7 @@ int main(int argc, char *argv[])
 
 			// Update channel allocation
 			if (!staticLocationMode)
-				allocateChannel(chan, eph[ieph], ionoutc, grx, xyz[iumd], elvmask);
+				allocateChannel(chan, eph[ieph], ionoutc, grx, xyz[ium], elvmask);
 			else
 				allocateChannel(chan, eph[ieph], ionoutc, grx, xyz[0], elvmask);
 
@@ -2502,12 +2506,12 @@ int main(int argc, char *argv[])
 			}
 		}
 
-		// Update receiver time
-		grx = incGpsTime(grx, 0.1);
-
 		// Update time counter
 		fprintf(stderr, "\rTime into run = %4.1f", subGpsTime(grx, g0));
 		fflush(stdout);
+
+		// Update receiver time
+		grx = incGpsTime(grx, 0.1);
 	}
 
 	tend = clock();
