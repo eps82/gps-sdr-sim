@@ -820,6 +820,20 @@ gpstime_t incGpsTime(gpstime_t g0, double dt)
 	return(g1);
 }
 
+static void copyRinexField(char *dst, const char *line, size_t line_len, size_t offset, size_t field_len)
+{
+	size_t avail = 0;
+
+	if (offset < line_len)
+	{
+		avail = line_len - offset;
+		if (avail > field_len)
+			avail = field_len;
+		memcpy(dst, line + offset, avail);
+	}
+	dst[avail] = '\0';
+}
+
 /*! \brief Read Ephemeris data from the RINEX Navigation file */
 /*  \param[out] eph Array of Output SV ephemeris data
  *  \param[in] fname File name of the RINEX file
@@ -852,31 +866,33 @@ int readRinexNavAll(ephem_t eph[][MAX_SAT], ionoutc_t *ionoutc, const char *fnam
 	// Read header lines
 	while (1)
 	{
+		size_t len;
+
 		if (NULL==fgets(str, MAX_CHAR, fp))
 			break;
+
+		len = strlen(str);
+		if (len <= 60)
+			continue;
 
 		if (strncmp(str+60, "END OF HEADER", 13)==0)
 			break;
 		else if (strncmp(str+60, "ION ALPHA", 9)==0)
 		{
-			strncpy(tmp, str+2, 12);
-			tmp[12] = 0;
-			replaceExpDesignator(tmp, 12);
+			copyRinexField(tmp, str, len, 2, 12);
+			replaceExpDesignator(tmp, (int)strlen(tmp));
 			ionoutc->alpha0 = atof(tmp);
 
-			strncpy(tmp, str+14, 12);
-			tmp[12] = 0;
-			replaceExpDesignator(tmp, 12);
+			copyRinexField(tmp, str, len, 14, 12);
+			replaceExpDesignator(tmp, (int)strlen(tmp));
 			ionoutc->alpha1 = atof(tmp);
 
-			strncpy(tmp, str+26, 12);
-			tmp[12] = 0;
-			replaceExpDesignator(tmp, 12);
+			copyRinexField(tmp, str, len, 26, 12);
+			replaceExpDesignator(tmp, (int)strlen(tmp));
 			ionoutc->alpha2 = atof(tmp);
 
-			strncpy(tmp, str+38, 12);
-			tmp[12] = 0;
-			replaceExpDesignator(tmp, 12);
+			copyRinexField(tmp, str, len, 38, 12);
+			replaceExpDesignator(tmp, (int)strlen(tmp));
 			ionoutc->alpha3 = atof(tmp);
 
 			//read wntlsf, dn, and dtlsf from fil
@@ -885,46 +901,38 @@ int readRinexNavAll(ephem_t eph[][MAX_SAT], ionoutc_t *ionoutc, const char *fnam
 		}
 		else if (strncmp(str+60, "ION BETA", 8)==0)
 		{
-			strncpy(tmp, str+2, 12);
-			tmp[12] = 0;
-			replaceExpDesignator(tmp, 12);
+			copyRinexField(tmp, str, len, 2, 12);
+			replaceExpDesignator(tmp, (int)strlen(tmp));
 			ionoutc->beta0 = atof(tmp);
 
-			strncpy(tmp, str+14, 12);
-			tmp[12] = 0;
-			replaceExpDesignator(tmp, 12);
+			copyRinexField(tmp, str, len, 14, 12);
+			replaceExpDesignator(tmp, (int)strlen(tmp));
 			ionoutc->beta1 = atof(tmp);
 
-			strncpy(tmp, str+26, 12);
-			tmp[12] = 0;
-			replaceExpDesignator(tmp, 12);
+			copyRinexField(tmp, str, len, 26, 12);
+			replaceExpDesignator(tmp, (int)strlen(tmp));
 			ionoutc->beta2 = atof(tmp);
 
-			strncpy(tmp, str+38, 12);
-			tmp[12] = 0;
-			replaceExpDesignator(tmp, 12);
+			copyRinexField(tmp, str, len, 38, 12);
+			replaceExpDesignator(tmp, (int)strlen(tmp));
 			ionoutc->beta3 = atof(tmp);
 
 			flags |= 0x1<<1;
 		}
 		else if (strncmp(str+60, "DELTA-UTC", 9)==0)
 		{
-			strncpy(tmp, str+3, 19);
-			tmp[19] = 0;
-			replaceExpDesignator(tmp, 19);
+			copyRinexField(tmp, str, len, 3, 19);
+			replaceExpDesignator(tmp, (int)strlen(tmp));
 			ionoutc->A0 = atof(tmp);
 
-			strncpy(tmp, str+22, 19);
-			tmp[19] = 0;
-			replaceExpDesignator(tmp, 19);
+			copyRinexField(tmp, str, len, 22, 19);
+			replaceExpDesignator(tmp, (int)strlen(tmp));
 			ionoutc->A1 = atof(tmp);
 
-			strncpy(tmp, str+41, 9);
-			tmp[9] = 0;
+			copyRinexField(tmp, str, len, 41, 9);
 			ionoutc->tot = atoi(tmp);
 
-			strncpy(tmp, str+50, 9);
-			tmp[9] = 0;
+			copyRinexField(tmp, str, len, 50, 9);
 			ionoutc->wnt = atoi(tmp);
 
 			if (ionoutc->tot%4096==0)
@@ -932,8 +940,7 @@ int readRinexNavAll(ephem_t eph[][MAX_SAT], ionoutc_t *ionoutc, const char *fnam
 		}
 		else if (strncmp(str+60, "LEAP SECONDS", 12)==0)
 		{
-			strncpy(tmp, str, 6);
-			tmp[6] = 0;
+			copyRinexField(tmp, str, len, 0, 6);
 			ionoutc->dtls = atoi(tmp);
 
 			flags |= 0x1<<3;
@@ -950,37 +957,46 @@ int readRinexNavAll(ephem_t eph[][MAX_SAT], ionoutc_t *ionoutc, const char *fnam
 
 	while (1)
 	{
+		size_t len;
+		int i;
+
 		if (NULL==fgets(str, MAX_CHAR, fp))
 			break;
 
+		len = strlen(str);
+		if (len < 22)
+			continue;
+
 		// PRN
-		strncpy(tmp, str, 2);
-		tmp[2] = 0;
+		copyRinexField(tmp, str, len, 0, 2);
 		sv = atoi(tmp)-1;
+		if (sv<0 || sv>=MAX_SAT)
+		{
+			for (i=0; i<7; i++)
+			{
+				if (NULL==fgets(str, MAX_CHAR, fp))
+					break;
+			}
+			continue;
+		}
 
 		// EPOCH
-		strncpy(tmp, str+3, 2);
-		tmp[2] = 0;
+		copyRinexField(tmp, str, len, 3, 2);
 		t.y = atoi(tmp) + 2000;
 
-		strncpy(tmp, str+6, 2);
-		tmp[2] = 0;
+		copyRinexField(tmp, str, len, 6, 2);
 		t.m = atoi(tmp);
 
-		strncpy(tmp, str+9, 2);
-		tmp[2] = 0;
+		copyRinexField(tmp, str, len, 9, 2);
 		t.d = atoi(tmp);
 
-		strncpy(tmp, str+12, 2);
-		tmp[2] = 0;
+		copyRinexField(tmp, str, len, 12, 2);
 		t.hh = atoi(tmp);
 
-		strncpy(tmp, str+15, 2);
-		tmp[2] = 0;
+		copyRinexField(tmp, str, len, 15, 2);
 		t.mm = atoi(tmp);
 
-		strncpy(tmp, str+18, 4);
-		tmp[2] = 0;
+		copyRinexField(tmp, str, len, 18, 4);
 		t.sec = atof(tmp);
 
 		date2gps(&t, &g);
@@ -993,11 +1009,11 @@ int readRinexNavAll(ephem_t eph[][MAX_SAT], ionoutc_t *ionoutc, const char *fnam
 
 		if (dt>SECONDS_IN_HOUR)
 		{
+			if (ieph+1>=EPHEM_ARRAY_SIZE)
+				break;
+
 			g0 = g;
 			ieph++; // a new set of ephemerides
-
-			if (ieph>=EPHEM_ARRAY_SIZE)
-				break;
 		}
 
 		// Date and time
@@ -1006,155 +1022,136 @@ int readRinexNavAll(ephem_t eph[][MAX_SAT], ionoutc_t *ionoutc, const char *fnam
 		// SV CLK
 		eph[ieph][sv].toc = g;
 
-		strncpy(tmp, str+22, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19); // tmp[15]='E';
+		copyRinexField(tmp, str, len, 22, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp)); // tmp[15]='E';
 		eph[ieph][sv].af0 = atof(tmp);
 
-		strncpy(tmp, str+41, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 41, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].af1 = atof(tmp);
 
-		strncpy(tmp, str+60, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 60, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].af2 = atof(tmp);
 
 		// BROADCAST ORBIT - 1
 		if (NULL==fgets(str, MAX_CHAR, fp))
 			break;
+		len = strlen(str);
 
-		strncpy(tmp, str+3, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 3, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].iode = (int)atof(tmp);
 
-		strncpy(tmp, str+22, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 22, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].crs = atof(tmp);
 
-		strncpy(tmp, str+41, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 41, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].deltan = atof(tmp);
 
-		strncpy(tmp, str+60, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 60, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].m0 = atof(tmp);
 
 		// BROADCAST ORBIT - 2
 		if (NULL==fgets(str, MAX_CHAR, fp))
 			break;
+		len = strlen(str);
 
-		strncpy(tmp, str+3, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 3, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].cuc = atof(tmp);
 
-		strncpy(tmp, str+22, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 22, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].ecc = atof(tmp);
 
-		strncpy(tmp, str+41, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 41, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].cus = atof(tmp);
 
-		strncpy(tmp, str+60, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 60, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].sqrta = atof(tmp);
 
 		// BROADCAST ORBIT - 3
 		if (NULL==fgets(str, MAX_CHAR, fp))
 			break;
+		len = strlen(str);
 
-		strncpy(tmp, str+3, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 3, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].toe.sec = atof(tmp);
 
-		strncpy(tmp, str+22, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 22, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].cic = atof(tmp);
 
-		strncpy(tmp, str+41, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 41, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].omg0 = atof(tmp);
 
-		strncpy(tmp, str+60, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 60, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].cis = atof(tmp);
 
 		// BROADCAST ORBIT - 4
 		if (NULL==fgets(str, MAX_CHAR, fp))
 			break;
+		len = strlen(str);
 
-		strncpy(tmp, str+3, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 3, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].inc0 = atof(tmp);
 
-		strncpy(tmp, str+22, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 22, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].crc = atof(tmp);
 
-		strncpy(tmp, str+41, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 41, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].aop = atof(tmp);
 
-		strncpy(tmp, str+60, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 60, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].omgdot = atof(tmp);
 
 		// BROADCAST ORBIT - 5
 		if (NULL==fgets(str, MAX_CHAR, fp))
 			break;
+		len = strlen(str);
 
-		strncpy(tmp, str+3, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 3, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].idot = atof(tmp);
 
-		strncpy(tmp, str+22, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 22, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].codeL2 = (int)atof(tmp);
 
-		strncpy(tmp, str+41, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 41, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].toe.week = (int)atof(tmp);
 
 		// BROADCAST ORBIT - 6
 		if (NULL==fgets(str, MAX_CHAR, fp))
 			break;
+		len = strlen(str);
 
-		strncpy(tmp, str+22, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 22, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].svhlth = (int)atof(tmp);
 		if ((eph[ieph][sv].svhlth>0) && (eph[ieph][sv].svhlth<32))
 			eph[ieph][sv].svhlth += 32; // Set MSB to 1
 
-		strncpy(tmp, str+41, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 41, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].tgd = atof(tmp);
 
-		strncpy(tmp, str+60, 19);
-		tmp[19] = 0;
-		replaceExpDesignator(tmp, 19);
+		copyRinexField(tmp, str, len, 60, 19);
+		replaceExpDesignator(tmp, (int)strlen(tmp));
 		eph[ieph][sv].iodc = (int)atof(tmp);
 
 		// BROADCAST ORBIT - 7
@@ -2421,24 +2418,27 @@ int main(int argc, char *argv[])
 
 			// Refresh ephemeris and subframes
 			// Quick and dirty fix. Need more elegant way.
-			for (sv=0; sv<MAX_SAT; sv++)
+			if (ieph+1<neph)
 			{
-				if (eph[ieph+1][sv].vflg==1)
+				for (sv=0; sv<MAX_SAT; sv++)
 				{
-					dt = subGpsTime(eph[ieph+1][sv].toc, grx);
-					if (dt<SECONDS_IN_HOUR)
+					if (eph[ieph+1][sv].vflg==1)
 					{
-						ieph++;
-
-						for (i=0; i<MAX_CHAN; i++)
+						dt = subGpsTime(eph[ieph+1][sv].toc, grx);
+						if (dt<SECONDS_IN_HOUR)
 						{
-							// Generate new subframes if allocated
-							if (chan[i].prn!=0)
-								eph2sbf(eph[ieph][chan[i].prn-1], ionoutc, chan[i].sbf);
+							ieph++;
+
+							for (i=0; i<MAX_CHAN; i++)
+							{
+								// Generate new subframes if allocated
+								if (chan[i].prn!=0 && eph[ieph][chan[i].prn-1].vflg==1)
+									eph2sbf(eph[ieph][chan[i].prn-1], ionoutc, chan[i].sbf);
+							}
+
+							break;
 						}
 					}
-
-					break;
 				}
 			}
 
