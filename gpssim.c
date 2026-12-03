@@ -1379,7 +1379,7 @@ int readUserMotion(double xyz[USER_MOTION_SIZE][3], const char *filename)
 		if (fgets(str, MAX_CHAR, fp)==NULL)
 			break;
 
-		if (EOF==sscanf(str, "%lf,%lf,%lf,%lf", &t, &x, &y, &z)) // Read CSV line
+		if (4!=sscanf(str, "%lf,%lf,%lf,%lf", &t, &x, &y, &z)) // Read CSV line
 			break;
 
 		xyz[numd][0] = x;
@@ -1414,7 +1414,7 @@ int readUserMotionLLH(double xyz[USER_MOTION_SIZE][3], const char *filename)
 		if (fgets(str, MAX_CHAR, fp)==NULL)
 			break;
 
-		if (EOF==sscanf(str, "%lf,%lf,%lf,%lf", &t, &llh[0], &llh[1], &llh[2])) // Read CSV line
+		if (4!=sscanf(str, "%lf,%lf,%lf,%lf", &t, &llh[0], &llh[1], &llh[2])) // Read CSV line
 			break;
 
 		if (llh[0] > 90.0 || llh[0] < -90.0 || llh[1]>180.0 || llh[1] < -180.0)
@@ -1738,6 +1738,18 @@ void usage(void)
 	return;
 }
 
+static void copyCliPath(char *dst, size_t dst_size, const char *src, const char *optname)
+{
+	size_t len = strlen(src);
+
+	if (len >= dst_size)
+	{
+		fprintf(stderr, "ERROR: File path for %s exceeds maximum length (%zu).\n", optname, dst_size - 1);
+		exit(1);
+	}
+	memcpy(dst, src, len + 1);
+}
+
 int main(int argc, char *argv[])
 {
 	clock_t tstart,tend;
@@ -1766,15 +1778,15 @@ int main(int argc, char *argv[])
 
 	int iumd;
 	int numd;
-	char umfile[MAX_CHAR];
+	char umfile[4096];
 
 
 	int staticLocationMode = FALSE;
 	int nmeaGGA = FALSE;
 	int umLLH = FALSE;
 
-	char navfile[MAX_CHAR];
-	char outfile[MAX_CHAR];
+	char navfile[4096];
+	char outfile[4096];
 
 	double samp_freq;
 	int iq_buff_size;
@@ -1831,38 +1843,46 @@ int main(int argc, char *argv[])
 		switch (result)
 		{
 		case 'e':
-			strcpy(navfile, optarg);
+			copyCliPath(navfile, sizeof(navfile), optarg, "-e");
 			break;
 		case 'u':
-			strcpy(umfile, optarg);
+			copyCliPath(umfile, sizeof(umfile), optarg, "-u");
 			nmeaGGA = FALSE;
 			umLLH = FALSE;
 			break;
 		case 'x':
 			// Added by romalvarezllorens@gmail.com
-			strcpy(umfile, optarg);
+			copyCliPath(umfile, sizeof(umfile), optarg, "-x");
 			umLLH = TRUE;
 			break;
 		case 'g':
-			strcpy(umfile, optarg);
+			copyCliPath(umfile, sizeof(umfile), optarg, "-g");
 			nmeaGGA = TRUE;
 			break;
 		case 'c':
 			// Static ECEF coordinates input mode
 			staticLocationMode = TRUE;
-			sscanf(optarg,"%lf,%lf,%lf",&xyz[0][0],&xyz[0][1],&xyz[0][2]);
+			if (3!=sscanf(optarg,"%lf,%lf,%lf",&xyz[0][0],&xyz[0][1],&xyz[0][2]))
+			{
+				fprintf(stderr, "ERROR: Invalid ECEF coordinates.\n");
+				exit(1);
+			}
 			break;
 		case 'l':
 			// Static geodetic coordinates input mode
 			// Added by scateu@gmail.com
 			staticLocationMode = TRUE;
-			sscanf(optarg,"%lf,%lf,%lf",&llh[0],&llh[1],&llh[2]);
+			if (3!=sscanf(optarg,"%lf,%lf,%lf",&llh[0],&llh[1],&llh[2]))
+			{
+				fprintf(stderr, "ERROR: Invalid geodetic coordinates.\n");
+				exit(1);
+			}
 			llh[0] = llh[0] / R2D; // convert to RAD
 			llh[1] = llh[1] / R2D; // convert to RAD
 			llh2xyz(llh,xyz[0]); // Convert llh to xyz
 			break;
 		case 'o':
-			strcpy(outfile, optarg);
+			copyCliPath(outfile, sizeof(outfile), optarg, "-o");
 			break;
 		case 's':
 			samp_freq = atof(optarg);
@@ -1883,20 +1903,24 @@ int main(int argc, char *argv[])
 		case 'L':
 			// enable custom Leap Event
 			ionoutc.leapen = TRUE;
-			sscanf(optarg,"%d,%d,%d", &ionoutc.wnlsf, &ionoutc.dn, &ionoutc.dtlsf);
-			if (ionoutc.dn<1 && ionoutc.dn>7)
+			if (3!=sscanf(optarg,"%d,%d,%d", &ionoutc.wnlsf, &ionoutc.dn, &ionoutc.dtlsf))
 			{
-				fprintf(stderr, "ERROR: Invalid GPS day number");
+				fprintf(stderr, "ERROR: Invalid leap event parameters.\n");
+				exit(1);
+			}
+			if (ionoutc.dn<1 || ionoutc.dn>7)
+			{
+				fprintf(stderr, "ERROR: Invalid GPS day number.\n");
 				exit(1);
 			}
 			if (ionoutc.wnlsf<0)
 			{
-				fprintf(stderr, "ERROR: Invalid GPS week number");
+				fprintf(stderr, "ERROR: Invalid GPS week number.\n");
 				exit(1);
 			}
-			if (ionoutc.dtlsf<-128 && ionoutc.dtlsf>127)
+			if (ionoutc.dtlsf<-128 || ionoutc.dtlsf>127)
 			{
-				fprintf(stderr, "ERROR: Invalid delta leap second");
+				fprintf(stderr, "ERROR: Invalid delta leap second.\n");
 				exit(1);
 			}
 			break;
@@ -1922,7 +1946,11 @@ int main(int argc, char *argv[])
 				break;
 			}
 		case 't':
-			sscanf(optarg, "%d/%d/%d,%d:%d:%lf", &t0.y, &t0.m, &t0.d, &t0.hh, &t0.mm, &t0.sec);
+			if (6!=sscanf(optarg, "%d/%d/%d,%d:%d:%lf", &t0.y, &t0.m, &t0.d, &t0.hh, &t0.mm, &t0.sec))
+			{
+				fprintf(stderr, "ERROR: Invalid date and time.\n");
+				exit(1);
+			}
 			if (t0.y<=1980 || t0.m<1 || t0.m>12 || t0.d<1 || t0.d>31 ||
 				t0.hh<0 || t0.hh>23 || t0.mm<0 || t0.mm>59 || t0.sec<0.0 || t0.sec>=60.0)
 			{
